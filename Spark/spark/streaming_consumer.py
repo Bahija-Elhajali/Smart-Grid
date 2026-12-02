@@ -1,17 +1,23 @@
 
+import os
+
 from pyspark.sql import SparkSession
-from pyspark.sql.functions import col, from_json
+from pyspark.sql.functions import col, from_json, to_timestamp
 from pyspark.sql.types import (
     StructType,
     StructField,
     StringType,
     DoubleType,
-    BooleanType,
-    TimestampType,
     IntegerType
 )
 
-# 1. Schéma des messages JSON
+# 1. Configuration Kafka
+KAFKA_SERVER = os.getenv(
+    "KAFKA_BOOTSTRAP_SERVERS", "kafka:29092"
+)
+KAFKA_TOPIC = "releves"
+
+# 2. Schema des messages JSON
 schema = StructType([
     StructField("meter_id", StringType(), True),
     StructField("revision", IntegerType(), True),
@@ -20,34 +26,35 @@ schema = StructType([
     StructField("active_power", DoubleType(), True),
     StructField("voltage", DoubleType(), True),
     StructField("intensity", DoubleType(), True),
-    StructField("is_anomaly", BooleanType(), True)
+    StructField("is_anomaly", IntegerType(), True)
 ])
 
-# 2. Création de Spark
+# 3. Initialisation Spark
 spark = (
     SparkSession.builder
     .appName("SmartGrid-Kafka-Streaming-Consumer")
     .master("local[*]")
     .config(
         "spark.jars.packages",
-        "org.apache.spark:spark-sql-kafka-0-10_2.13:4.3.0"
+        "org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.1"
     )
+    .config("spark.sql.shuffle.partitions", "4")
     .getOrCreate()
 )
 
 spark.sparkContext.setLogLevel("WARN")
 
-# 3. Lecture du topic Kafka
+# 4. Lecture du flux Kafka
 kafka_df = (
     spark.readStream
     .format("kafka")
-    .option("kafka.bootstrap.servers", "127.0.0.1:9092")
-    .option("subscribe", "releves")
-    .option("startingOffsets", "latest")
+    .option("kafka.bootstrap.servers", KAFKA_SERVER)
+    .option("subscribe", KAFKA_TOPIC)
+    .option("startingOffsets", "earliest")
     .load()
 )
 
-# 4. Décodage des messages JSON
+# 5. Decodage JSON
 json_df = kafka_df.select(
     from_json(
         col("value").cast("string"),
@@ -55,29 +62,31 @@ json_df = kafka_df.select(
     ).alias("data")
 )
 
-# 5. Extraction des champs
-measurements = json_df.select(
-    col("data.meter_id").alias("meter_id"),
-    col("data.revision").alias("revision"),
-    col("data.quartier").alias("quartier"),
-    col("data.timestamp").alias("timestamp"),
-    col("data.active_power").alias("active_power"),
-    col("data.voltage").alias("voltage"),
-    col("data.intensity").alias("intensity"),
-    col("data.is_anomaly").alias("is_anomaly")
+# 6. Extraction et conversion des champs
+measurements = (
+    json_df.select("data.*")
+    .withColumn(
+        "timestamp",
+        to_timestamp(
+            col("timestamp"),
+            "d/M/yyyy H:mm:ss"
+        )
+    )
+    .filter(col("meter_id").isNotNull())
 )
 
-# 6. Affichage des mesures en temps réel
+# 7. Affichage des mesures en temps reel
 query = (
     measurements.writeStream
     .format("console")
     .outputMode("append")
     .option("truncate", "false")
-    .trigger(processingTime="5 seconds")
-    .start()
+    .option("numRows", 20)
+    .trigger(processingTime="15 seconds")    .start()
 )
 
 print("SMARTGRID_STREAMING_STARTED")
-print("Topic Kafka : releves")
+print(f"Kafka server : {KAFKA_SERVER}")
+print(f"Kafka topic  : {KAFKA_TOPIC}")
 
 query.awaitTermination()
