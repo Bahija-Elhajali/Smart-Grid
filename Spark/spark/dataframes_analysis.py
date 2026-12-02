@@ -4,183 +4,154 @@ from pathlib import Path
 
 from pyspark.sql import SparkSession
 from pyspark.sql.functions import (
-    col,
-    avg,
-    max,
-    min,
-    count,
-    round
+    col, avg, max, min, count, round
 )
 
-# Ajouter data-lake au chemin Python
+# 1. Importer la configuration Data Lake
 PROJECT_DIR = Path(__file__).resolve().parents[2]
 
-PROJECT_DIR = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PROJECT_DIR / "data-lake"))
 
-sys.path.insert(0, str(PROJECT_DIR))
+from config import SILVER_V2_PATH, configure_s3a
 
-# Importer la configuration
-from config import SILVER_PATH, configure_s3a
+print("CONFIG_IMPORT_OK")
 
-print("CONFIG IMPORT SUCCESSFUL")
-
-
-# =====================================================
-# 1. CREATION DE SPARK SESSION
-# =====================================================
-
+# 2. Initialisation Spark
 spark = (
     SparkSession.builder
     .appName("SmartGrid-DataFrames-Analysis")
     .master("local[*]")
     .config(
-        "spark.jars.packages",
-        "org.apache.hadoop:hadoop-aws:3.5.0"
+        "spark.serializer",
+        "org.apache.spark.serializer.KryoSerializer"
     )
+    .config(
+        "spark.sql.extensions",
+        "org.apache.spark.sql.hudi.HoodieSparkSessionExtension"
+    )
+    .config(
+        "spark.sql.catalog.spark_catalog",
+        "org.apache.spark.sql.hudi.catalog.HoodieCatalog"
+    )
+    .config("spark.sql.shuffle.partitions", "4")
     .getOrCreate()
 )
 
 spark.sparkContext.setLogLevel("WARN")
 
-print("\n===== SPARK SESSION CREATED =====")
+print("SPARK_SESSION_OK")
 
+try:
+    # 3. Configuration SILO / S3A
+    configure_s3a(spark)
 
-# =====================================================
-# 2. CONFIGURATION S3A / MINIO
-# =====================================================
+    print("S3A_CONFIGURATION_OK")
 
-configure_s3a(spark)
+    # 4. Verification du chemin Silver V2
+    conf = spark.sparkContext._jsc.hadoopConfiguration()
 
-# Recuperer la configuration Hadoop
-# Vérifier S3A avec le ClassLoader de Spark
-class_loader = (
-    spark.sparkContext._jvm.Thread
-    .currentThread()
-    .getContextClassLoader()
-)
-
-s3a_class = class_loader.loadClass(
-    "org.apache.hadoop.fs.s3a.S3AFileSystem"
-)
-
-print("S3A CLASS LOADED:", s3a_class.getName())
-
-# =====================================================
-# 3. VERIFICATION DE LA CONNEXION MINIO
-# =====================================================
-conf = spark.sparkContext._jsc.hadoopConfiguration()
-path = spark.sparkContext._jvm.org.apache.hadoop.fs.Path(
-    SILVER_PATH
-)
-
-fs = path.getFileSystem(conf)
-
-if fs.exists(path):
-    print("MINIO CONNECTION SUCCESSFUL")
-    print("Silver bucket exists")
-else:
-    raise RuntimeError(
-        "Silver bucket not found: " + SILVER_PATH
+    path = spark.sparkContext._jvm.org.apache.hadoop.fs.Path(
+        SILVER_V2_PATH
     )
 
+    fs = path.getFileSystem(conf)
 
-# =====================================================
-# 4. CHARGEMENT DES DONNEES SILVER
-# =====================================================
+    if not fs.exists(path):
+        raise RuntimeError(
+            "Silver V2 introuvable : " + SILVER_V2_PATH
+        )
 
-input_path = SILVER_PATH + "processed/"
+    print("MINIO_CONNECTION_OK")
+    print("Silver V2 :", SILVER_V2_PATH)
 
-print("\n===== LOADING SILVER DATA =====")
-
-df = spark.read.parquet(input_path)
-
-print("\n===== STRUCTURE DES DONNEES =====")
-df.printSchema()
-
-print("\n===== PREMIERES MESURES =====")
-df.show(10, truncate=False)
-
-
-# =====================================================
-# 5. NETTOYAGE DES DONNEES
-# =====================================================
-
-print("\n===== DATA CLEANING =====")
-
-df_clean = (
-    df.dropna(
-        subset=[
-            "meter_id",
-            "timestamp",
-            "active_power",
-            "voltage",
-            "intensity"
-        ]
+    # 5. Lecture de la table Apache Hudi
+    df = (
+        spark.read
+        .format("hudi")
+        .option("hoodie.datasource.query.type", "snapshot")
+        .load(SILVER_V2_PATH)
     )
-    .dropDuplicates(
-        ["meter_id", "timestamp", "revision"]
-    )
-)
 
+    print("\n===== STRUCTURE DES DONNEES =====")
+    df.printSchema()
 
-# =====================================================
-# 6. STATISTIQUES GENERALES
-# =====================================================
+    print("\n===== PREMIERES MESURES =====")
+    df.show(10, truncate=False)
 
-print("\n===== STATISTIQUES GENERALES =====")
+    # 6. Verification des colonnes
+    required_columns = [
+        "meter_id",
+        "revision",
+        "quartier",
+        "timestamp",
+        "active_power",
+        "voltage",
+        "intensity",
+        "is_anomaly"
+    ]
 
-df_clean.select(
-    count("*").alias("nombre_mesures"),
-    round(avg("active_power"), 3).alias("puissance_moyenne"),
-    round(max("active_power"), 3).alias("puissance_max"),
-    round(min("active_power"), 3).alias("puissance_min"),
-    round(avg("voltage"), 2).alias("tension_moyenne"),
-    round(avg("intensity"), 2).alias("intensite_moyenne")
-).show(truncate=False)
+    missing = [
+        c for c in required_columns
+        if c not in df.columns
+    ]
 
+    if missing:
+        raise RuntimeError(
+            "Colonnes manquantes : " + str(missing)
+        )
 
-# =====================================================
-# 7. ANALYSE PAR QUARTIER
-# =====================================================
+    # 7. Selection des donnees metier
+    # Silver V2 contient deja les donnees nettoyees.
+    df_clean = df.select(*required_columns).cache()
 
-print("\n===== ANALYSE PAR QUARTIER =====")
+    total = df_clean.count()
 
-df_clean.groupBy("quartier").agg(
-    count("*").alias("nombre_mesures"),
-    round(avg("active_power"), 3).alias("puissance_moyenne"),
-    round(max("active_power"), 3).alias("puissance_max")
-).orderBy(
-    col("puissance_moyenne").desc()
-).show(truncate=False)
+    print("SILVER_COUNT =", total)
 
+    if total == 0:
+        raise RuntimeError("La table Silver V2 est vide.")
 
-# =====================================================
-# 8. ANALYSE PAR COMPTEUR
-# =====================================================
+    # 8. Statistiques generales
+    print("\n===== STATISTIQUES GENERALES =====")
 
-print("\n===== ANALYSE PAR COMPTEUR =====")
+    df_clean.select(
+        count("*").alias("nombre_mesures"),
+        round(avg("active_power"), 3).alias("puissance_moyenne"),
+        round(max("active_power"), 3).alias("puissance_max"),
+        round(min("active_power"), 3).alias("puissance_min"),
+        round(avg("voltage"), 2).alias("tension_moyenne"),
+        round(avg("intensity"), 2).alias("intensite_moyenne")
+    ).show(truncate=False)
 
-df_clean.groupBy("meter_id").agg(
-    count("*").alias("nombre_mesures"),
-    round(avg("active_power"), 3).alias("puissance_moyenne")
-).orderBy(
-    col("puissance_moyenne").desc()
-).show(truncate=False)
+    # 9. Analyse par quartier
+    print("\n===== ANALYSE PAR QUARTIER =====")
 
+    df_clean.groupBy("quartier").agg(
+        count("*").alias("nombre_mesures"),
+        round(avg("active_power"), 3).alias("puissance_moyenne"),
+        round(max("active_power"), 3).alias("puissance_max")
+    ).orderBy(
+        col("puissance_moyenne").desc()
+    ).show(truncate=False)
 
-# =====================================================
-# 9. COMPTAGE DES ANOMALIES
-# =====================================================
+    # 10. Analyse par compteur
+    print("\n===== ANALYSE PAR COMPTEUR =====")
 
-print("\n===== ANOMALIES =====")
+    df_clean.groupBy("meter_id").agg(
+        count("*").alias("nombre_mesures"),
+        round(avg("active_power"), 3).alias("puissance_moyenne")
+    ).orderBy(
+        col("puissance_moyenne").desc()
+    ).show(truncate=False)
 
-df_clean.groupBy("is_anomaly").count().show()
+    # 11. Analyse des anomalies
+    print("\n===== ANOMALIES =====")
 
+    df_clean.groupBy("is_anomaly").count().show()
 
-# =====================================================
-# 10. FIN DU TRAITEMENT
-# =====================================================
+    df_clean.unpersist()
 
-print("\nDATAFRAMES_ANALYSIS_OK")
+    print("\nDATAFRAMES_ANALYSIS_OK")
 
-spark.stop()
+finally:
+    spark.stop()
