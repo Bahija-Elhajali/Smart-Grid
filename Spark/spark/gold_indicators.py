@@ -1,4 +1,5 @@
 
+import os
 import sys
 from pathlib import Path
 
@@ -13,38 +14,46 @@ from pyspark.sql.functions import (
     sum as spark_sum,
     round as spark_round,
     when,
-    to_timestamp,
     date_trunc
 )
 
-# ==================================================
-# 1. CONFIGURATION DU PROJET
-# ==================================================
-
+# 1. Configuration du projet
 PROJECT_DIR = Path(__file__).resolve().parents[2]
-DATA_LAKE_DIR = PROJECT_DIR / "data-lake"
 
-sys.path.insert(0, str(DATA_LAKE_DIR))
+sys.path.insert(0, str(PROJECT_DIR / "data-lake"))
 
 from config import (
-    SILVER_PATH,
-    GOLD_PATH,
+    BUCKET,
+    SILVER_V2_PATH,
     configure_s3a
 )
 
-# Adapter si Silver utilise un autre chemin
-SILVER_INPUT = SILVER_PATH.rstrip("/") + "/mesures/"
+GOLD_BASE = f"s3a://{BUCKET}/gold/spark_indicators_v2"
 
-GOLD_BASE = GOLD_PATH.rstrip("/") + "/"
+# Protection contre les ecritures accidentelles
+ALLOW_WRITE = (
+    os.getenv("ALLOW_SPARK_GOLD_WRITE", "false").lower()
+    == "true"
+)
 
-# ==================================================
-# 2. INITIALISATION SPARK
-# ==================================================
-
+# 2. Initialisation Spark
 spark = (
     SparkSession.builder
     .appName("SmartGrid-Gold-Indicators")
     .master("local[*]")
+    .config(
+        "spark.serializer",
+        "org.apache.spark.serializer.KryoSerializer"
+    )
+    .config(
+        "spark.sql.extensions",
+        "org.apache.spark.sql.hudi.HoodieSparkSessionExtension"
+    )
+    .config(
+        "spark.sql.catalog.spark_catalog",
+        "org.apache.spark.sql.hudi.catalog.HoodieCatalog"
+    )
+    .config("spark.sql.shuffle.partitions", "4")
     .getOrCreate()
 )
 
@@ -53,21 +62,21 @@ spark.sparkContext.setLogLevel("WARN")
 try:
     configure_s3a(spark)
 
-    # ==================================================
-    # 3. LECTURE DES DONNEES SILVER
-    # ==================================================
+    # 3. Lecture Silver V2
+    print("\n===== CHARGEMENT SILVER V2 =====")
+    print("Source :", SILVER_V2_PATH)
 
-    print("\n===== CHARGEMENT SILVER =====")
-    print("Source :", SILVER_INPUT)
-
-    df = spark.read.parquet(SILVER_INPUT)
-
-    df.printSchema()
+    df = (
+        spark.read
+        .format("hudi")
+        .option("hoodie.datasource.query.type", "snapshot")
+        .load(SILVER_V2_PATH)
+    )
 
     required_columns = [
         "meter_id",
         "quartier",
-        "timestamp",
+        "event_time",
         "active_power",
         "voltage",
         "intensity",
@@ -81,51 +90,24 @@ try:
 
     if missing:
         raise ValueError(
-            f"Colonnes manquantes dans Silver : {missing}"
+            f"Colonnes manquantes : {missing}"
         )
 
-    # ==================================================
-    # 4. PREPARATION DES DONNEES
-    # ==================================================
+    df_clean = df.select(*required_columns).cache()
 
-    df_clean = (
-        df
-        .withColumn(
-            "event_time",
-            to_timestamp(col("timestamp"))
-        )
-        .withColumn(
-            "active_power",
-            col("active_power").cast("double")
-        )
-        .withColumn(
-            "voltage",
-            col("voltage").cast("double")
-        )
-        .withColumn(
-            "intensity",
-            col("intensity").cast("double")
-        )
-        .dropna(
-            subset=[
-                "meter_id",
-                "quartier",
-                "event_time",
-                "active_power",
-                "voltage",
-                "intensity"
-            ]
-        )
-        .filter(col("active_power") >= 0)
-    )
+    total = df_clean.count()
 
-    print("\nNombre de mesures valides :")
-    print(df_clean.count())
+    print("SILVER_COUNT =", total)
 
-    # ==================================================
-    # 5. INDICATEURS PAR QUARTIER
-    # ==================================================
+    if total == 0:
+        raise RuntimeError("Silver V2 est vide.")
 
+    anomaly_count = spark_sum(
+        when(col("is_anomaly").cast("int") == 1, 1)
+        .otherwise(0)
+    ).alias("nombre_anomalies")
+
+    # 4. Indicateurs par quartier
     quartier_df = df_clean.groupBy("quartier").agg(
         count("*").alias("nombre_mesures"),
 
@@ -149,20 +131,13 @@ try:
             avg("voltage"), 2
         ).alias("tension_moyenne_v"),
 
-        spark_sum(
-            when(
-                col("is_anomaly") == True, 1
-            ).otherwise(0)
-        ).alias("nombre_anomalies")
+        anomaly_count
     )
 
     print("\n===== INDICATEURS PAR QUARTIER =====")
     quartier_df.show(truncate=False)
 
-    # ==================================================
-    # 6. INDICATEURS PAR COMPTEUR
-    # ==================================================
-
+    # 5. Indicateurs par compteur
     compteur_df = df_clean.groupBy(
         "meter_id", "quartier"
     ).agg(
@@ -184,20 +159,13 @@ try:
             avg("intensity"), 2
         ).alias("intensite_moyenne_a"),
 
-        spark_sum(
-            when(
-                col("is_anomaly") == True, 1
-            ).otherwise(0)
-        ).alias("nombre_anomalies")
+        anomaly_count
     )
 
     print("\n===== INDICATEURS PAR COMPTEUR =====")
     compteur_df.show(truncate=False)
 
-    # ==================================================
-    # 7. STATISTIQUES TEMPORELLES
-    # ==================================================
-
+    # 6. Statistiques temporelles
     temps_df = (
         df_clean
         .withColumn(
@@ -222,33 +190,15 @@ try:
     print("\n===== STATISTIQUES TEMPORELLES =====")
     temps_df.show(20, truncate=False)
 
-    # ==================================================
-    # 8. ANOMALIES SIMULEES
-    # ==================================================
-
-    anomalies_df = (
-        df_clean
-        .filter(col("is_anomaly") == True)
-        .select(
-            "meter_id",
-            "quartier",
-            "event_time",
-            "active_power",
-            "voltage",
-            "intensity",
-            "is_anomaly"
-        )
+    # 7. Anomalies simulees
+    anomalies_df = df_clean.filter(
+        col("is_anomaly").cast("int") == 1
     )
 
-    print("\n===== ANOMALIES DETECTEES DANS LES DONNEES =====")
+    print("\n===== ANOMALIES SIMULEES =====")
     anomalies_df.show(20, truncate=False)
 
-    # ==================================================
-    # 9. ENREGISTREMENT GOLD
-    # ==================================================
-
-    print("\n===== ENREGISTREMENT GOLD =====")
-
+    # 8. Preparation des sorties
     outputs = {
         "consommation_quartier": quartier_df,
         "consommation_compteur": compteur_df,
@@ -256,23 +206,39 @@ try:
         "anomalies": anomalies_df
     }
 
+    print("\n===== VERIFICATION DES INDICATEURS =====")
+
     for folder, result_df in outputs.items():
+        expected_count = result_df.count()
+        destination = f"{GOLD_BASE}/{folder}"
 
-        destination = GOLD_BASE + folder + "/"
+        print(folder, "COUNT =", expected_count)
 
-        print("Ecriture :", destination)
+        if ALLOW_WRITE:
+            result_df.write.mode("overwrite").parquet(
+                destination
+            )
 
-        (
-            result_df.write
-            .mode("overwrite")
-            .format("parquet")
-            .save(destination)
-        )
+            actual_count = spark.read.parquet(
+                destination
+            ).count()
 
-        print("OK :", folder)
+            if actual_count != expected_count:
+                raise RuntimeError(
+                    f"Verification echouee : {folder}"
+                )
 
-    print("\nGOLD_INDICATORS_OK")
-    print("Destination :", GOLD_BASE)
+            print("WRITE_VERIFIED :", destination)
+
+        else:
+            print("DRY_RUN :", destination)
+
+    df_clean.unpersist()
+
+    if ALLOW_WRITE:
+        print("\nGOLD_INDICATORS_OK")
+    else:
+        print("\nGOLD_INDICATORS_DRY_RUN_OK")
 
 finally:
     spark.stop()
