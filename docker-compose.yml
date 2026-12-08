@@ -64,6 +64,8 @@ services:
       - .env
     volumes:
       - ./data-lake:/opt/spark/data-lake
+      - ./spark-mllib:/opt/spark/spark-mllib
+      - ./config.py:/opt/spark/config.py:ro
     command:
       - /opt/spark/bin/spark-class
       - org.apache.spark.deploy.master.Master
@@ -91,7 +93,9 @@ services:
     env_file:
       - .env
     volumes:
-      - ./data-lake:/opt/spark/data-lake
+       - ./data-lake:/opt/spark/data-lake
+       - ./spark-mllib:/opt/spark/spark-mllib
+        - ./config.py:/opt/spark/config.py:ro
     depends_on:
       - spark-master
     command:
