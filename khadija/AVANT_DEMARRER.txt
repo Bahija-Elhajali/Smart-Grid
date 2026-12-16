@@ -1,0 +1,11 @@
+Fichiers préparés pour un premier essai local :
+- .env : identifiants MinIO de développement local uniquement.
+- docker-compose.yml : correction de l'indentation et création automatique des volumes/réseau.
+- Spark/Dockerfile : construction de l'image Spark avec les JAR Hudi, Kafka et S3A depuis Maven Central.
+
+Important :
+1. Ce paquet n'inclut pas le dataset UCI household_power_consumption.txt.
+2. Le lancement n'a pas été testé sur le PC de l'étudiante.
+3. Les scripts d'ingestion Python du README demandent Python et des dépendances si on les exécute sur Windows. On pourra ensuite les lancer dans un conteneur dédié ou installer Python.
+4. Les identifiants .env sont de démonstration locale. Ne pas les réutiliser en production ni les publier.
+5. La disponibilité et la compatibilité de l'image pgsty/silo:latest doivent être confirmées au démarrage. Le projet la configure comme service compatible MinIO.
