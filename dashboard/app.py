@@ -18,13 +18,18 @@ st.set_page_config(
 st.title("⚡ Smart Grid Big Data")
 st.caption("Suivi des prédictions et des anomalies de consommation électrique")
 
-ENDPOINT = os.getenv("S3_ENDPOINT", "http://minio:9000")
-BUCKET = os.getenv("S3_BUCKET", "smartgrid-lake")
+ENDPOINT = os.getenv("S3_ENDPOINT", "http://smartgrid-minio:9000")
+BUCKET = os.getenv("S3_BUCKET", "smartgrid-final")
 ACCESS_KEY = os.getenv("MINIO_ROOT_USER")
 SECRET_KEY = os.getenv("MINIO_ROOT_PASSWORD")
 PREDICTIONS_PREFIX = "ml/predictions/anomaly_detection/"
-METRICS_FILE = Path("/app/spark-mllib/results/metrics.json")
 
+METRICS_FILE = Path(
+    os.getenv(
+        "ML_METRICS_PATH",
+        "/app/spark-mllib/results/metrics.json"
+    )
+)
 
 @st.cache_data(ttl=60, show_spinner=False)
 def load_metrics(path_string: str, modified_time: float):
