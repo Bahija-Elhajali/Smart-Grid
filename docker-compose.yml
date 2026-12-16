@@ -1,24 +1,61 @@
 
+name: smart-grid
+
+x-spark-common: &spark-common
+  image: smartgrid-spark:3.5.1-final
+  build:
+    context: ./Spark
+  restart: unless-stopped
+
+x-pipeline-env: &pipeline-env
+  MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+  MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+  S3_ENDPOINT: http://smartgrid-minio:9000
+  S3_BUCKET: ${S3_BUCKET:-smartgrid-final}
+  KAFKA_SERVER: kafka:29092
+  KAFKA_TOPIC: ${KAFKA_TOPIC:-releves-final}
+
+x-airflow-common: &airflow-common
+  image: smartgrid-airflow:final
+  build:
+    context: ./airflow
+  entrypoint: airflow
+
+x-airflow-env: &airflow-env
+  AIRFLOW__CORE__EXECUTOR: LocalExecutor
+  AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${POSTGRES_PASSWORD}@postgres:5432/airflow
+  AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY}
+  AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY}
+  AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+  AIRFLOW__CORE__PARALLELISM: "4"
+  AIRFLOW__WEBSERVER__WORKERS: "2"
+
 services:
-  minio:
-    image: pgsty/silo:latest
-    container_name: smartgrid-minio
+
+  # ==========================================
+  # 01 - MQTT BROKER
+  # ==========================================
+
+  mqtt:
+    image: eclipse-mosquitto:2
+    container_name: smartgrid-mqtt
     ports:
-      - "9000:9000"
-      - "9001:9001"
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
-    command: server /data --console-address ":9001"
+      - "127.0.0.1:1884:1883"
     volumes:
-      - minio_data:/data
+      - ./ingestion/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
     restart: unless-stopped
+
+  # ==========================================
+  # 02 - APACHE KAFKA
+  # ==========================================
+
   kafka:
     image: apache/kafka:3.8.0
     container_name: smartgrid-kafka
     ports:
-      - "9092:9092"
+      - "127.0.0.1:9092:9092"
     environment:
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:-5L6g3nShT-eMCtK--X86sw}
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_LISTENERS: INTERNAL://:29092,EXTERNAL://:9092,CONTROLLER://:9093
@@ -30,5 +67,263 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_NUM_PARTITIONS: 3
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test:
+        - CMD
+        - /opt/kafka/bin/kafka-topics.sh
+        - --bootstrap-server
+        - localhost:9092
+        - --list
+      interval: 20s
+      timeout: 15s
+      retries: 10
+      start_period: 40s
+    restart: unless-stopped
+
+  # ==========================================
+  # 03 - SILO / MINIO DATA LAKE
+  # ==========================================
+
+  minio:
+    image: pgsty/silo:latest
+    container_name: smartgrid-minio
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+    restart: unless-stopped
+
+  # ==========================================
+  # 04 - SPARK MASTER
+  # ==========================================
+
+  spark-master:
+    <<: *spark-common
+    container_name: smartgrid-spark-master
+    hostname: smartgrid-spark-master
+    environment:
+      SPARK_DAEMON_MEMORY: 512m
+    entrypoint:
+      - /opt/spark/bin/spark-class
+    command:
+      - org.apache.spark.deploy.master.Master
+      - --host
+      - smartgrid-spark-master
+      - --port
+      - "7077"
+      - --webui-port
+      - "8080"
+    ports:
+      - "127.0.0.1:7077:7077"
+      - "127.0.0.1:8080:8080"
+
+  # ==========================================
+  # 05 - SPARK WORKER 1
+  # ==========================================
+
+  spark-worker-1:
+    <<: *spark-common
+    container_name: smartgrid-spark-worker-1
+    hostname: smartgrid-spark-worker-1
+    environment:
+      SPARK_DAEMON_MEMORY: 256m
+    entrypoint:
+      - /opt/spark/bin/spark-class
+    command:
+      - org.apache.spark.deploy.worker.Worker
+      - --cores
+      - "2"
+      - --memory
+      - 1g
+      - --webui-port
+      - "8081"
+      - spark://smartgrid-spark-master:7077
+    ports:
+      - "127.0.0.1:8085:8081"
+    depends_on:
+      - spark-master
+
+  # ==========================================
+  # 06 - SPARK WORKER 2
+  # ==========================================
+
+  spark-worker-2:
+    <<: *spark-common
+    container_name: smartgrid-spark-worker-2
+    hostname: smartgrid-spark-worker-2
+    environment:
+      SPARK_DAEMON_MEMORY: 256m
+    entrypoint:
+      - /opt/spark/bin/spark-class
+    command:
+      - org.apache.spark.deploy.worker.Worker
+      - --cores
+      - "2"
+      - --memory
+      - 1g
+      - --webui-port
+      - "8081"
+      - spark://smartgrid-spark-master:7077
+    ports:
+      - "127.0.0.1:8086:8081"
+    depends_on:
+      - spark-master
+
+  # ==========================================
+  # 07 - SPARK RUNNER
+  # ==========================================
+
+  spark-runner:
+    <<: *spark-common
+    container_name: smartgrid-spark-runner
+    hostname: smartgrid-spark-runner
+    entrypoint: sleep
+    command: infinity
+    environment:
+      <<: *pipeline-env
+      SPARK_MASTER_URL: spark://smartgrid-spark-master:7077
+    volumes:
+      - ./:/opt/smartgrid
+      - spark_ivy:/root/.ivy2
+    depends_on:
+      kafka:
+        condition: service_healthy
+      minio:
+        condition: service_started
+      spark-worker-1:
+        condition: service_started
+      spark-worker-2:
+        condition: service_started
+
+  # ==========================================
+  # 08 - POSTGRESQL
+  # ==========================================
+
+  postgres:
+    image: postgres:16
+    container_name: smartgrid-postgres
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: airflow
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U airflow -d airflow
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # ==========================================
+  # 09 - AIRFLOW INITIALIZATION
+  # ==========================================
+
+  airflow-init:
+    <<: *airflow-common
+    container_name: smartgrid-airflow-init
+    environment:
+      <<: *airflow-env
+    command:
+      - db
+      - migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ==========================================
+  # 10 - AIRFLOW WEBSERVER
+  # ==========================================
+
+  airflow-webserver:
+    <<: *airflow-common
+    container_name: smartgrid-airflow-webserver-pg
+    environment:
+      <<: *airflow-env
+    command: webserver --port 8080
+    ports:
+      - "127.0.0.1:8084:8080"
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags:ro
+      - airflow_logs:/opt/airflow/logs
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # ==========================================
+  # 11 - AIRFLOW SCHEDULER
+  # ==========================================
+
+  airflow-scheduler:
+    <<: *airflow-common
+    container_name: smartgrid-airflow-scheduler-pg
+    environment:
+      <<: [*airflow-env, *pipeline-env]
+      SPARK_CONTAINER: smartgrid-spark-runner
+      SPARK_PROJECT_DIR: /opt/smartgrid
+      SPARK_MASTER_URL: spark://smartgrid-spark-master:7077
+    command: scheduler
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags:ro
+      - ./spark-mllib/results:/opt/airflow/metrics
+      - airflow_logs:/opt/airflow/logs
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+      spark-runner:
+        condition: service_started
+    restart: unless-stopped
+
+  # ==========================================
+  # 12 - STREAMLIT DASHBOARD
+  # ==========================================
+
+  dashboard:
+    image: smartgrid-dashboard:final
+    build:
+      context: ./dashboard
+    container_name: smartgrid-dashboard-final
+    environment:
+      <<: *pipeline-env
+      ML_METRICS_PATH: /app/metrics/metrics.json
+    ports:
+      - "127.0.0.1:8502:8501"
+    volumes:
+      - ./spark-mllib/results:/app/metrics:ro
+    depends_on:
+      - minio
+    restart: unless-stopped
+
+# ============================================
+# PERSISTENT VOLUMES
+# ============================================
+
 volumes:
+
   minio_data:
+    name: ${MINIO_VOLUME:-smart-grid_minio_data}
+
+  kafka_data:
+    name: ${KAFKA_VOLUME:-smartgrid_kafka_data}
+
+  postgres_data:
+    name: ${POSTGRES_VOLUME:-smartgrid_postgres_data}
+
+  spark_ivy:
+    name: ${SPARK_IVY_VOLUME:-smartgrid_spark_ivy}
+
+  airflow_logs:
+    name: ${AIRFLOW_LOGS_VOLUME:-smartgrid_airflow_logs}
