@@ -1,4 +1,4 @@
-
+import os
 import pandas as pd
 import json
 import time
@@ -12,7 +12,7 @@ import paho.mqtt.client as mqtt
 # ============================================================
 # CONFIGURATION
 # ============================================================
-
+ANOMALY_RATE = float(os.getenv("ANOMALY_RATE", "0.002"))
 BASE_DIR = Path(__file__).resolve().parents[1]
 DATA_FILE = BASE_DIR / "data" / "household_power_consumption.txt"
 
@@ -108,7 +108,7 @@ def generer_mesure(m, row):
     anomalie = 0
 
     # Génération déterministe des anomalies
-    if rng.random() < 0.002:
+    if rng.random() < ANOMALY_RATE:
         puissance *= 5
         anomalie = 1
 
