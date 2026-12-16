@@ -243,3 +243,6 @@ data/
 check_silver_v2.py
 verify_silver_v2.py
 verify_gold_v2.py
+
+# Generated ML results
+spark-mllib/results/
