@@ -34,6 +34,7 @@ spark = (
         "org.apache.spark.sql.hudi.catalog.HoodieCatalog"
     )
     .config("spark.sql.shuffle.partitions", "4")
+    .config("spark.sql.session.timeZone", "UTC")
     .getOrCreate()
 )
 
