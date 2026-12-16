@@ -73,7 +73,15 @@ def spark_task(
     command.extend([
         SPARK_CONTAINER,
         SPARK_SUBMIT,
-        "--master", "local[2]",
+        "--master", os.getenv("SPARK_MASTER_URL", "spark://smartgrid-spark-master:7077"),
+        "--deploy-mode", "client",
+        "--driver-memory", "1g",
+        "--executor-memory", "1g",
+        "--executor-cores", "2",
+        "--total-executor-cores", "4",
+        "--conf", "spark.driver.host=" + SPARK_CONTAINER,
+        "--conf", "spark.driver.bindAddress=0.0.0.0",
+        "--conf", "spark.sql.shuffle.partitions=8",
         "--repositories", MAVEN_REPOSITORY,
         "--packages", packages,
         f"{PROJECT_DIR}/{script_path}"

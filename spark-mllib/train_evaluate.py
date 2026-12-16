@@ -50,7 +50,6 @@ METRICS_PATH = RESULTS_DIR / "metrics.json"
 spark = (
     SparkSession.builder
     .appName("SmartGrid-Anomaly-Detection")
-    .master("local[2]")
     .config(
         "spark.serializer",
         "org.apache.spark.serializer.KryoSerializer"

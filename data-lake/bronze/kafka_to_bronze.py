@@ -32,7 +32,6 @@ checkpoint_path = (
 spark = (
     SparkSession.builder
     .appName("SmartGrid-Kafka-To-Bronze")
-    .master("local[2]")
     .getOrCreate()
 )
 

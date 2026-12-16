@@ -40,7 +40,6 @@ ALLOW_WRITE = (
 spark = (
     SparkSession.builder
     .appName("SmartGrid-Gold-Indicators")
-    .master("local[*]")
     .config(
         "spark.serializer",
         "org.apache.spark.serializer.KryoSerializer"

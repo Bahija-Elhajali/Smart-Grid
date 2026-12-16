@@ -20,7 +20,6 @@ print("CONFIG_IMPORT_OK")
 spark = (
     SparkSession.builder
     .appName("SmartGrid-DataFrames-Analysis")
-    .master("local[*]")
     .config(
         "spark.serializer",
         "org.apache.spark.serializer.KryoSerializer"

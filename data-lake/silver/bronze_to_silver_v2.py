@@ -1,4 +1,4 @@
-﻿
+
 import os
 import sys
 
@@ -50,7 +50,6 @@ ALLOW_QUARANTINE_WRITE = os.getenv(
 spark = (
     SparkSession.builder
     .appName("SmartGrid-Bronze-To-Silver-V2")
-    .master("local[2]")
     .config(
         "spark.serializer",
         "org.apache.spark.serializer.KryoSerializer"

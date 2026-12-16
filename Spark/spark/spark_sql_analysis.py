@@ -16,7 +16,6 @@ from config import SILVER_V2_PATH, configure_s3a
 spark = (
     SparkSession.builder
     .appName("SmartGrid-Spark-SQL")
-    .master("local[*]")
     .config(
         "spark.serializer",
         "org.apache.spark.serializer.KryoSerializer"

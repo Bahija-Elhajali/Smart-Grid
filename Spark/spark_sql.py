@@ -27,7 +27,6 @@ from config import (
 spark = (
     SparkSession.builder
     .appName("SmartGrid-Spark-SQL-Gold")
-    .master("local[2]")
     .config(
         "spark.serializer",
         "org.apache.spark.serializer.KryoSerializer"

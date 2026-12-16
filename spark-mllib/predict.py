@@ -51,7 +51,6 @@ ALLOW_WRITE = os.getenv(
 spark = (
     SparkSession.builder
     .appName("SmartGrid-Anomaly-Prediction")
-    .master("local[2]")
     .config(
         "spark.serializer",
         "org.apache.spark.serializer.KryoSerializer"

@@ -62,7 +62,6 @@ schema = StructType([
 spark = (
     SparkSession.builder
     .appName("SmartGrid-Kafka-Streaming-Consumer")
-    .master("local[2]")
     .config("spark.sql.shuffle.partitions", "4")
     .config("spark.sql.session.timeZone", "UTC")
     .getOrCreate()

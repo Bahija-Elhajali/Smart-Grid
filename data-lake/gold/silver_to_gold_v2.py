@@ -49,7 +49,6 @@ ALLOW_GOLD_WRITE = os.getenv(
 spark = (
     SparkSession.builder
     .appName("SmartGrid-Silver-V2-To-Gold-V2")
-    .master("local[2]")
     .config(
         "spark.serializer",
         "org.apache.spark.serializer.KryoSerializer"
