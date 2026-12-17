@@ -1,384 +1,266 @@
 # Smart Grid — Data Lake & Apache Hudi
 
-
-
-## 1. Objectif
-
-
-
-Ce module assure le stockage, la transformation et la préparation
-
-des données de consommation électrique du projet Smart Grid.
-
-
-
-Il utilise Apache Spark, Apache Hudi et un stockage S3-compatible
-
-(SILO) pour organiser les données en trois couches : Bronze,
-
-Silver et Gold.
-
-
-
-## 2. Architecture
-
-
-
-MQTT → Kafka → Bronze (SILO/S3)
-
-                  ↓
-
-              Spark SQL
-
-                  ↓
-
-              Silver (Hudi)
-
-                  ↓
-
-              Spark SQL
-
-                  ↓
-
-              Gold (Hudi)
-
-                  ↓
-
-          Analyse / ML / Dashboard
-
-
-
-## 3. Technologies
-
-
-
-- Python
-
-- Apache Spark 3.5.1
-
-- Apache Hudi 1.0.2
-
-- Apache Kafka 3.8.0
-
-- SILO (API compatible S3)
-
-- Docker
-
-
-
-## 4. Organisation du Data Lake
-
-
-
-Bucket : smartgrid-lake
-
-
-
-- bronze/releves/ : messages Kafka bruts au format JSON
-
-- silver/mesures_hudi : mesures validées, table Hudi
-
-- gold/consommation_quartier : indicateurs agrégés, table Hudi
-
-- checkpoints/bronze_kafka/ : checkpoints Spark Streaming
-
-- tests/hudi_versioning : table expérimentale de versioning
-
-
-
-## 5. Couche Bronze
-
-
-
-Le script bronze/kafka_to_bronze.py lit le topic Kafka
-
-"releves" et enregistre les messages JSON dans SILO.
-
-
-
-Il conserve notamment :
-
-- raw_json
-
-- topic
-
-- partition
-
-- offset
-
-- kafka_timestamp
-
-
-
-La lecture utilise Spark Structured Streaming.
-
-
-
-## 6. Couche Silver
-
-
-
-Le script silver/bronze_to_silver.py :
-
-- Parse les messages JSON.
-
-- Convertit les dates au format ISO ou JJ/MM/AAAA.
-
-- Vérifie les champs obligatoires.
-
-- Écarte les valeurs électriques négatives.
-
-- Génère une clé unique par compteur et horodatage.
-
-- Prépare les données pour Apache Hudi.
-
-
-
-Table Hudi : mesures_silver
-
-Type : COPY_ON_WRITE
-
-Opération prévue : UPSERT
-
-
-
-IMPORTANT :
-
-L'écriture automatique Silver reste désactivée
-
-(ALLOW_SILVER_WRITE = False) jusqu'à la validation
-
-d'une stratégie de versioning compatible avec
-
-les données existantes.
-
-
-
-## 7. Couche Gold
-
-
-
-Le script gold/silver_to_gold.py agrège les mesures
-
-Silver par quartier et par date.
-
-
-
-Indicateurs :
-
-- nombre_mesures
-
-- puissance_moyenne
-
-- puissance_max
-
-
-
-Table Hudi : consommation_quartier
-
-Type : COPY_ON_WRITE
-
-Opération : UPSERT
-
-
-
-## 8. Tests réalisés
-
-
-
-- Ingestion Kafka vers Bronze : réussie.
-
-- Lecture et validation Bronze vers Silver : réussies.
-
-- Lecture Silver Hudi : réussie.
-
-- Correction Hudi par UPSERT : réussie.
-
-- Agrégation et écriture Gold : réussies.
-
-- Lecture et vérification Gold : réussies.
-
-- Test de versioning sur table séparée : réussi.
-
-
-
-Le test expérimental a confirmé :
-
-revision 1 (2.45) → revision 2 (2.90)
-
-→ revision 1 (2.45)
-
-
-
-Résultat final : revision 2, puissance 2.90.
-
-
-
-Ce test ne constitue pas encore une migration
-
-du pipeline Silver existant.
-
-
-
-## 9. Exécution locale
-
-
-
-Prérequis :
-
-- Docker Desktop
-
-- Python
-
-- Conteneur Spark configuré
-
-- Kafka et SILO accessibles
-
-- JARs Hudi, Hadoop AWS et Kafka installés dans Spark
-
-
-
-Depuis la racine du projet :
-
-
-
-python data-lake/bronze/run_bronze.py
-
-
-
-python data-lake/silver/run_silver.py
-
-
-
-python data-lake/gold/run_gold.py
-
-
-
-python data-lake/hudi/run_read_silver.py
-
-
-
-Les scripts Silver et Gold sont en mode DRY_RUN
-
-par défaut. Les écritures nécessitent une
-
-activation explicite et des vérifications préalables.
-
-
-
-## 10. Sécurité
-
-
-
-Les identifiants SILO sont chargés depuis
-
-les variables d'environnement MINIO_ROOT_USER
-
-et MINIO_ROOT_PASSWORD.
-
-
-
-Le fichier .env ne doit jamais être publié
-
-sur GitHub.
-
-
-
-Les fichiers de test locaux, les JARs et les
-
-données générées ne doivent pas être commités.
-
-
-
-## 11. Travaux restants
-
-
-
-- Définir un versioning métier fiable pour les corrections.
-
-- Adapter le pipeline Silver à ce versioning.
-
-- Valider l'intégration avec le simulateur MQTT.
-
-- Préparer l'orchestration avec Airflow.
-
-- Finaliser les tests de bout en bout.
-
-
----
-
-## 12. Integration V2 - Silver, Gold et Quarantine
-
-Cette version d'integration conserve les tables Hudi historiques
-et utilise des chemins separes pour les nouvelles tables.
-
-### Chemins SILO / S3
-
-Bucket : `smartgrid-lake`
+## 1. Présentation
+
+Le module Data Lake assure l'ingestion, le stockage, la validation, la transformation et l'agrégation des données de consommation électrique.
+
+Il repose sur une architecture Medallion composée de trois couches : Bronze, Silver et Gold, complétées par une couche Quarantine destinée aux données conflictuelles ou invalides.
+
+**Responsable du module : Noura ABAKRI**
+
+Master IISE — Faculté des Sciences d'Agadir — Université Ibn Zohr.
+
+## 2. Technologies
+
+| Technologie | Version / Type |
+|---|---|
+| Apache Spark | 3.5.1 |
+| Apache Hudi | 1.0.2 |
+| Apache Kafka | 3.8.0 |
+| Hadoop AWS | 3.3.4 |
+| Stockage | SILO — S3 compatible |
+| Apache Airflow | 2.10.5 |
+| Langage | Python / PySpark / Spark SQL |
+| Déploiement | Docker Compose |
+| Format analytique | Parquet |
+| Tables transactionnelles | Hudi COPY_ON_WRITE |
+
+## 3. Architecture
+
+```text
+MQTT Simulator
+      |
+      v
+Apache Kafka
+      |
+      v
+Bronze — Raw JSON
+      |
+      v
+Spark Distributed Processing
+      |
+      +----> Quarantine Hudi
+      |
+      v
+Silver — Hudi V2
+      |
+      +----> Spark MLlib
+      |
+      v
+Gold — Hudi V2 / Parquet
+      |
+      v
+Streamlit Dashboard
+```
+
+Le traitement est orchestré par Apache Airflow et exécuté sur un cluster Spark Standalone composé d'un Master et de deux Workers.
+
+## 4. Organisation du stockage
+
+Bucket final : `smartgrid-final`
 
 | Couche | Chemin |
 |---|---|
 | Bronze | `bronze/releves/` |
-| Silver V2 | `silver/mesures_hudi_v2` |
-| Gold V2 | `gold/consommation_quartier_v2` |
-| Quarantine V2 | `quarantine/silver_conflicts_v2` |
+| Checkpoints | `checkpoints/bronze_kafka/` |
+| Silver | `silver/mesures_hudi_v2` |
+| Gold Hudi | `gold/consommation_quartier_v2` |
+| Gold Analytics | `gold/spark_indicators_v2/` |
+| Quarantine | `quarantine/silver_conflicts_v2` |
+| Modèle ML | `models/smartgrid_anomaly_random_forest` |
+| Prédictions ML | `ml/predictions/anomaly_detection` |
 
-### Scripts principaux
+Les tables historiques du bucket `smartgrid-lake` sont conservées séparément du pipeline final.
 
-- `silver/bronze_to_silver_v2.py` : validation, deduplication,
-  detection des conflits et ecriture Hudi controlee.
-- `gold/silver_to_gold_v2.py` : agregation des consommations
-  par quartier et date.
-- `hudi/verify_quarantine_v2.py` : lecture et verification
-  des enregistrements en quarantaine.
+## 5. Couche Bronze
 
-### Gestion des conflits
+Script principal : `bronze/kafka_to_bronze.py`
 
-Les mesures partageant la meme cle metier et la meme revision,
-mais ayant des valeurs differentes, sont exclues de Silver V2.
+La couche Bronze utilise Spark Structured Streaming pour consommer les messages du topic Kafka `releves-final`.
 
-Les variantes conflictuelles peuvent etre stockees dans
-une table Hudi Quarantine avec :
+Les messages sont stockés au format JSON sans transformation métier.
 
-- `quarantine_key` : identifiant calcule a partir du contenu.
-- `reason` : motif du rejet.
-- `quarantined_at` : horodatage de mise en quarantaine.
-- `quarantine_version` : valeur de precombine Hudi.
+Métadonnées conservées :
 
-L'ecriture Quarantine exige :
+- raw_json
+- topic
+- partition
+- offset
+- kafka_timestamp
 
-- `DRY_RUN=false`
-- `ALLOW_QUARANTINE_WRITE=true`
+Les checkpoints Spark permettent de conserver la progression de la consommation Kafka.
 
-L'ecriture Silver reste protegee par
-`ALLOW_SILVER_WRITE=False`.
+Le mode AvailableNow permet de traiter les messages disponibles puis de terminer le traitement.
 
-### Resultats verifies
+## 6. Couche Silver V2
 
-- Integration MQTT vers Kafka puis Bronze : reussie.
-- Silver V2 : 20 mesures valides.
-- Gold V2 : 4 quartiers, avec 5 mesures chacun.
-- Detection : 2 variantes conflictuelles pour M099.
-- Persistance et lecture Quarantine Hudi : 2 enregistrements.
-- Test de correction Hudi sur table isolee : reussi.
+Script principal : `silver/bronze_to_silver_v2.py`
 
-### Limites connues
+Fonctionnalités :
 
-- La detection des conflits est actuellement intra-batch.
-- La gestion persistante des enregistrements invalides
-  n'est pas encore implementee.
-- L'idempotence Quarantine apres plusieurs executions
-  n'a pas encore ete verifiee.
-- Le test de versioning Hudi a ete effectue sur une table
-  isolee, sans migration des tables historiques.
-- Les donnees SILO sont locales et ne sont pas incluses
-  dans le depot GitHub.
+- Parsing des messages JSON.
+- Normalisation des dates.
+- Validation des champs obligatoires.
+- Contrôle des valeurs électriques.
+- Génération d'une clé métier par compteur et horodatage.
+- Déduplication des mesures.
+- Gestion des révisions.
+- Détection des conflits.
+- Écriture transactionnelle Apache Hudi.
 
-### Collaboration
+Configuration Hudi :
 
-Cette integration utilise les fichiers d'ingestion
-fournis par Bahija El Hajali. Le travail Data Lake V2
-et l'integration sont developpes sur la branche
-`noura-abakri-data-lake-hudi-integration`.
+| Paramètre | Valeur |
+|---|---|
+| Table | mesures_silver |
+| Type | COPY_ON_WRITE |
+| Opération | UPSERT |
+| Record key | record_key |
+| Precombine field | revision |
+| Record merge mode | EVENT_TIME_ORDERING |
 
-Les branches originales restent independantes.
+Une révision supérieure représente une correction plus récente d'une mesure.
+
+Les mesures partageant une même clé et une même révision, mais présentant des valeurs différentes, sont considérées comme conflictuelles.
+
+## 7. Couche Quarantine
+
+La couche Quarantine permet d'isoler les enregistrements rejetés afin de préserver la qualité de Silver.
+
+Les métadonnées de quarantaine comprennent notamment :
+
+- quarantine_key
+- reason
+- quarantined_at
+- quarantine_version
+
+L'écriture nécessite une autorisation explicite.
+
+La détection des conflits intra-batch est implémentée. Les scénarios de conflits entre plusieurs exécutions et l'idempotence complète de la quarantaine nécessitent des tests complémentaires.
+
+## 8. Couche Gold V2
+
+Script principal : `gold/silver_to_gold_v2.py`
+
+Les mesures Silver sont agrégées par quartier et par date.
+
+Indicateurs calculés :
+
+- Nombre de mesures.
+- Nombre de compteurs.
+- Puissance moyenne.
+- Puissance maximale.
+- Puissance minimale.
+- Tension moyenne.
+- Intensité moyenne.
+- Nombre d'anomalies.
+- Taux d'anomalies.
+
+Les résultats sont enregistrés dans une table Hudi COPY_ON_WRITE avec une opération UPSERT.
+
+Des indicateurs analytiques complémentaires sont produits au format Parquet par le module Spark Analytics.
+
+## 9. Protection des écritures
+
+Les traitements Silver et Gold utilisent des mécanismes de protection contre les écritures accidentelles.
+
+| Variable | Fonction |
+|---|---|
+| DRY_RUN | Simulation sans écriture |
+| ALLOW_SILVER_WRITE | Autorisation d'écriture Silver |
+| ALLOW_GOLD_WRITE | Autorisation d'écriture Gold |
+| ALLOW_QUARANTINE_WRITE | Autorisation d'écriture Quarantine |
+| ALLOW_SPARK_GOLD_WRITE | Autorisation d'écriture Gold Analytics |
+
+Le DAG Airflow configure explicitement les autorisations nécessaires aux traitements du pipeline final.
+
+## 10. Résultats de validation
+
+| Indicateur | Résultat |
+|---|---:|
+| Messages Bronze | 5 001 |
+| Doublons Bronze | 1 |
+| Mesures Silver uniques | 5 000 |
+| Compteurs | 20 |
+| Quartiers | 4 |
+| Mesures par quartier | 1 250 |
+| Mesures normales | 4 789 |
+| Anomalies | 211 |
+| Taux d'anomalies | 4,22 % |
+| Agrégations Gold Hudi | 24 |
+| Puissance moyenne globale | 1,979 kW |
+| Puissance maximale | 33,984 kW |
+| Tension moyenne | 241,11 V |
+| Intensité moyenne | 7,09 A |
+
+La cohérence des volumes de données entre Silver et Gold a été vérifiée.
+
+## 11. Validation du versioning Hudi
+
+Un test expérimental sur une table isolée a confirmé le comportement suivant :
+
+```text
+Revision 1 : puissance = 2.45 kW
+Revision 2 : puissance = 2.90 kW
+Revision 1 : puissance = 2.45 kW
+
+Resultat final :
+Revision 2 : puissance = 2.90 kW
+```
+
+Ce test démontre la conservation de la révision supérieure dans les conditions expérimentales testées.
+
+Des tests préliminaires ont également validé la détection et la persistance de deux variantes conflictuelles dans une table Quarantine.
+
+Ces tests isolés sont distincts de la validation finale sur 5 000 mesures.
+
+## 12. Orchestration et exécution
+
+Depuis la racine du repository :
+
+```bash
+docker compose up -d
+docker compose ps
+```
+
+Interface Airflow :
+
+http://localhost:8084
+
+DAG : `smart_grid_pipeline`
+
+Les tâches Data Lake sont intégrées dans le pipeline automatisé.
+
+Le run final du 16 décembre 2026 a obtenu huit tâches sur huit en état success après reprise d'une interruption de l'environnement Docker.
+
+Les preuves de validation sont disponibles dans :
+
+- `../docs/validation/airflow_final_run.json`
+- `../docs/validation/ml_metrics_final.json`
+
+## 13. Sécurité
+
+Les identifiants du stockage S3 sont fournis par les variables d'environnement :
+
+- MINIO_ROOT_USER
+- MINIO_ROOT_PASSWORD
+- S3_ENDPOINT
+- S3_BUCKET
+
+Le fichier `.env` reste strictement local.
+
+Les données brutes, les résultats générés, les dépendances téléchargées et les volumes Docker ne sont pas publiés dans GitHub.
+
+## 14. Limites et perspectives
+
+- Les anomalies du dataset final sont générées artificiellement.
+- Le cluster distribué est déployé sur une seule machine physique.
+- Les tests de conflits inter-batch et d'idempotence Quarantine restent à approfondir.
+- Une validation sur un réseau électrique réel constitue une perspective future.
+- Un déploiement sur plusieurs machines physiques permettrait d'étudier la scalabilité réelle.
+
+## 15. Collaboration
+
+Le module Data Lake est intégré aux modules Ingestion, Spark Analytics, Spark MLlib, Airflow et Dashboard.
+
+L'intégration finale est réalisée sur la branche `integration/final`, en conservant l'historique des contributions individuelles.

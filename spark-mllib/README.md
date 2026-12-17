@@ -1,214 +1,173 @@
+# Smart Grid - Spark MLlib Anomaly Detection
 
-# Smart Grid - Spark MLlib
-## Electrical Consumption Anomaly Detection
+## Responsable
 
-### 1. Project Overview
+Fatima Ezzahra BOUHARROUD - Master IISE
 
-This module is part of the Smart Grid Big Data project.
+## Objectif
 
-Its objective is to detect abnormal electrical consumption
-using Apache Spark MLlib and a Random Forest classification model.
+Detecter les anomalies de consommation electrique
+avec Apache Spark MLlib et Random Forest.
 
-The module processes electrical measurements stored in the
-Silver V2 layer of the data lake.
+## Source des donnees
 
-### 2. Objectives
+    s3a://smartgrid-final/silver/mesures_hudi_v2
 
-- Prepare electrical consumption data for machine learning.
-- Identify normal and anomalous measurements.
-- Train a Random Forest classification model.
-- Evaluate the model using classification metrics.
-- Save the trained model in MinIO.
-- Apply the trained model to measurements and generate predictions.
+## Variables du modele
 
-### 3. Input Data
-
-The input data is read from the Silver V2 Hudi table:
-
-`s3a://smartgrid-lake/silver/mesures_hudi_v2`
-
-The model uses the following features:
-
-| Feature | Description |
+| Variable | Description |
 |---|---|
-| active_power | Active electrical power |
-| voltage | Electrical voltage |
-| intensity | Electrical current intensity |
+| active_power | Puissance active en kW |
+| voltage | Tension en volts |
+| intensity | Intensite en amperes |
+| is_anomaly | Label : 0 normal, 1 anomalie |
 
-The target variable is:
+Le label is_anomaly ne fait pas partie des variables
+explicatives du modele.
 
-| Column | Description |
+## Configuration Random Forest
+
+| Parametre | Valeur |
 |---|---|
-| is_anomaly | 0 = Normal, 1 = Anomaly |
+| Algorithme | RandomForestClassifier |
+| Nombre arbres | 100 |
+| Profondeur maximale | 8 |
+| Seed | 42 |
+| Preparation | VectorAssembler |
+| Equilibrage | Poids des classes |
+| Separation | Chronologique |
 
-Important: `is_anomaly` is the target label. It must not be included
-among the input features.
+## Scripts
 
-The Silver V2 schema must contain all four columns before training.
+- train_evaluate.py : preparation, entrainement et evaluation.
+- predict.py : prediction et sauvegarde des resultats.
+- requirements.txt : dependances Python.
 
-### 4. Machine Learning Algorithm
+## Separation des donnees
 
-The selected algorithm is Random Forest Classifier.
+La separation chronologique permet de conserver les
+horodatages distincts entre le train et le test.
 
-Random Forest is an ensemble learning algorithm that combines
-multiple decision trees to perform classification.
+Date de separation : 2006-12-20 21:24:00
 
-The pipeline includes:
+| Dataset | Total | Normal | Anomalie |
+|---|---:|---:|---:|
+| Complet | 5000 | 4789 | 211 |
+| Train | 4000 | 3833 | 167 |
+| Test | 1000 | 956 | 44 |
 
-1. VectorAssembler: combines the input features into a feature vector.
-2. RandomForestClassifier: classifies measurements as normal or anomalous.
+- Entrainement : 80 %.
+- Test : 20 %.
 
-The model uses 100 decision trees and a maximum depth of 8.
+## Poids des classes
 
-Class weights are calculated to reduce the impact of class imbalance.
+| Classe | Poids |
+|---|---:|
+| Normal | 0.5217845 |
+| Anomalie | 11.9760479 |
 
-### 5. Training and Evaluation
+Les poids sont calcules uniquement sur le train.
 
-The training script is:
+## Resultats de evaluation
 
-`train_evaluate.py`
+| Metrique | Resultat |
+|---|---:|
+| Accuracy | 99.80 % |
+| Baseline accuracy | 95.60 % |
+| Precision | 100 % |
+| Recall | 95.45 % |
+| F1-score | 97.67 % |
+| ROC-AUC | 1.00 |
+| PR-AUC | 1.00 |
 
-It performs the following operations:
+## Matrice de confusion
 
-1. Loads the Silver V2 Hudi dataset.
-2. Converts the required columns to numerical values.
-3. Removes null and invalid measurements.
-4. Separates normal and anomalous measurements.
-5. Creates training and testing datasets.
-6. Calculates class weights.
-7. Trains the Random Forest model.
-8. Evaluates its performance.
-9. Saves the trained model and evaluation metrics.
+| Classe reelle | Normal predit | Anomalie predite |
+|---|---:|---:|
+| Normal | 956 | 0 |
+| Anomalie | 2 | 42 |
 
-The dataset is split into approximately:
+Le modele detecte 42 anomalies parmi les 44 anomalies
+presentes dans le dataset de test.
 
-- 80% training data.
-- 20% testing data.
+## Importance des variables
 
-The split is performed separately for normal and anomalous measurements
-to preserve both classes in the training and testing datasets.
+| Variable | Importance |
+|---|---:|
+| active_power | 78.08 % |
+| intensity | 17.55 % |
+| voltage | 4.37 % |
 
-### 6. Evaluation Metrics
+## Stockage du modele
 
-The model is evaluated using:
+    s3a://smartgrid-final/models/smartgrid_anomaly_random_forest
 
-| Metric | Description |
+## Metriques
+
+Fichier genere :
+
+    spark-mllib/results/metrics.json
+
+Preuve de validation conservee dans Git :
+
+    docs/validation/ml_metrics_final.json
+
+## Predictions
+
+Destination Parquet :
+
+    s3a://smartgrid-final/ml/predictions/anomaly_detection
+
+Champs produits :
+
+- predicted_anomaly
+- anomaly_probability
+- anomaly_status
+- prediction_time
+
+Protection des ecritures :
+
+    ALLOW_ML_PREDICTIONS_WRITE
+
+## Resultats des predictions
+
+- 5000 mesures traitees.
+- 4791 predictions normales.
+- 209 anomalies predites.
+- Taux anomalies predites : 4.18 %.
+
+Les predictions couvrent le dataset complet.
+
+Les performances du modele sont evaluees uniquement
+sur les 1000 mesures du dataset de test.
+
+## Orchestration Airflow
+
+DAG : smart_grid_pipeline
+
+| Tache | Statut final |
 |---|---|
-| Accuracy | Overall proportion of correct predictions |
-| Precision | Proportion of predicted anomalies that are actual anomalies |
-| Recall | Proportion of actual anomalies detected |
-| F1-score | Harmonic mean of precision and recall |
-| ROC-AUC | Ability to distinguish between the two classes |
-| PR-AUC | Precision-recall performance |
+| entrainer_random_forest | SUCCESS |
+| detecter_anomalies_et_sauvegarder | SUCCESS |
+| publier_metriques_dashboard | SUCCESS |
 
-The confusion matrix contains:
+## Integration Dashboard
 
-- True Positives (TP)
-- True Negatives (TN)
-- False Positives (FP)
-- False Negatives (FN)
+Le dashboard exploite les metriques, les predictions,
+les probabilites, la matrice de confusion et
+les importances des variables.
 
-Because anomalies are rare, accuracy alone is not sufficient
-to evaluate the model.
+## Limites et perspectives
 
-### 7. Model Storage
+Les anomalies sont injectees artificiellement.
 
-The trained model is saved in MinIO at:
+Les performances obtenues ne constituent pas une
+validation sur un reseau electrique reel.
 
-`s3a://smartgrid-lake/models/smartgrid_anomaly_random_forest`
+Perspectives :
 
-Evaluation metrics are saved locally in:
-
-`results/metrics.json`
-
-Metrics must be generated by an actual model execution.
-No evaluation results are assumed in advance.
-
-### 8. Prediction
-
-The prediction script is:
-
-`predict.py`
-
-It:
-
-1. Loads the trained Random Forest model.
-2. Reads measurements from Silver V2.
-3. Prepares the numerical features.
-4. Generates predictions.
-5. Calculates the anomaly probability.
-6. Assigns a status to each measurement:
-   - NORMAL
-   - ANOMALY
-7. Saves the prediction results in Parquet format.
-
-Predictions are stored in MinIO at:
-
-`s3a://smartgrid-lake/ml/predictions/anomaly_detection`
-
-### 9. Project Structure
-
-```text
-spark-mllib/
-│
-├── README.md
-├── requirements.txt
-├── train_evaluate.py
-├── predict.py
-│
-└── results/
-    └── metrics.json
-```
-
-### 10. Execution
-
-The scripts are intended to run in the project's configured
-Spark environment.
-
-Training:
-
-```bash
-spark-submit /opt/spark/spark-mllib/train_evaluate.py
-```
-
-Prediction:
-
-```bash
-spark-submit /opt/spark/spark-mllib/predict.py
-```
-
-The Spark environment must provide:
-
-- Apache Spark 3.5.1
-- PySpark MLlib
-- Hudi support
-- S3A connectivity
-- MinIO credentials
-- Access to the project configuration module (`config.py`)
-
-The `config.py` module must be accessible from the Python path
-and must define `SILVER_V2_PATH` and `BUCKET`.
-
-### 11. Important Integration Notes
-
-Before execution, verify that:
-
-- The Silver V2 table exists in MinIO.
-- The four required columns are present.
-- The `is_anomaly` label is correctly populated with 0 and 1.
-- The Spark environment can read Hudi data.
-- The Spark environment has access to MinIO.
-- The training script is executed before the prediction script.
-
-### 12. Expected Output
-
-The module produces:
-
-- A trained Random Forest model.
-- Classification evaluation metrics.
-- Feature importance values.
-- Anomaly predictions for electrical measurements.
-- A Parquet dataset containing prediction results.
-
-These outputs can later be used by the Smart Grid dashboard
-or other project components.
+- Evaluation sur des anomalies reelles.
+- Comparaison avec autres algorithmes.
+- Detection des anomalies temporelles.
+- Surveillance de la derive des donnees.
+- Clustering des profils de consommation.

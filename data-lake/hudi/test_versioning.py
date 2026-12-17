@@ -1,5 +1,7 @@
 
 import sys
+from pathlib import Path
+from uuid import uuid4
 
 from pyspark.sql import SparkSession
 from pyspark.sql.types import (
@@ -7,14 +9,16 @@ from pyspark.sql.types import (
     StringType, DoubleType, LongType
 )
 
-sys.path.insert(0, "/tmp")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from config import configure_s3a, HUDI_TEST_PATH
+
+HUDI_TEST_PATH = f'{HUDI_TEST_PATH}/{uuid4().hex}'
 
 
 spark = (
     SparkSession.builder
     .appName("SmartGrid-Hudi-Versioning-Test")
-    .master("local[2]")
+
     .config(
         "spark.serializer",
         "org.apache.spark.serializer.KryoSerializer"

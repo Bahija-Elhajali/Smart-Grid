@@ -1,10 +1,4 @@
-# Smart-Grid
-
-
-
-
-
-\# Smart Grid — Intelligent Energy Monitoring
+# Smart Grid — Intelligent Energy Monitoring
 
 
 
@@ -12,25 +6,25 @@
 
 
 
-\## 1. Contexte académique
+## 1. Contexte académique
 
 
 
-\- Université Ibn Zohr
+- Université Ibn Zohr
 
-\- Faculté des Sciences d'Agadir
+- Faculté des Sciences d'Agadir
 
-\- Master Ingénierie Informatique et Systèmes Embarqués (IISE)
+- Master Ingénierie Informatique et Systèmes Embarqués (IISE)
 
-\- Deuxième année de Master
+- Deuxième année de Master
 
-\- Module : Big Data
+- Module : Big Data
 
-\- Année universitaire : 2026–2027
+- Année universitaire : 2026–2027
 
 
 
-\## 2. Présentation du projet
+## 2. Présentation du projet
 
 
 
@@ -46,33 +40,33 @@ L'ensemble de l'infrastructure est orchestré avec Docker Compose et Apache Airf
 
 
 
-\## 3. Objectifs
+## 3. Objectifs
 
 
 
-\- Simuler les mesures de compteurs électriques intelligents.
+- Simuler les mesures de compteurs électriques intelligents.
 
-\- Collecter les données via MQTT et Apache Kafka.
+- Collecter les données via MQTT et Apache Kafka.
 
-\- Construire un Data Lake Bronze, Silver et Gold.
+- Construire un Data Lake Bronze, Silver et Gold.
 
-\- Garantir la qualité et la cohérence des données.
+- Garantir la qualité et la cohérence des données.
 
-\- Gérer les doublons et les mises à jour avec Apache Hudi.
+- Gérer les doublons et les mises à jour avec Apache Hudi.
 
-\- Effectuer des traitements distribués avec Apache Spark.
+- Effectuer des traitements distribués avec Apache Spark.
 
-\- Calculer des indicateurs de consommation énergétique.
+- Calculer des indicateurs de consommation énergétique.
 
-\- Détecter les anomalies avec Spark MLlib.
+- Détecter les anomalies avec Spark MLlib.
 
-\- Automatiser les traitements avec Apache Airflow.
+- Automatiser les traitements avec Apache Airflow.
 
-\- Visualiser les résultats dans un dashboard interactif.
+- Visualiser les résultats dans un dashboard interactif.
 
 
 
-\## 4. Équipe et répartition des tâches
+## 4. Équipe et répartition des tâches
 
 
 
@@ -92,7 +86,7 @@ L'ensemble de l'infrastructure est orchestré avec Docker Compose et Apache Airf
 
 
 
-\## 5. Architecture globale
+## 5. Architecture globale
 
 
 
@@ -146,7 +140,7 @@ flowchart TD
 
 
 
-\## 6. Technologies utilisées
+## 6. Technologies utilisées
 
 
 
@@ -184,11 +178,11 @@ flowchart TD
 
 
 
-\## 7. Architecture du Data Lake
+## 7. Architecture du Data Lake
 
 
 
-\### Bronze Layer
+### Bronze Layer
 
 
 
@@ -196,15 +190,15 @@ Stockage des événements bruts provenant de Kafka au format JSON.
 
 
 
-\- Conservation du contenu original.
+- Conservation du contenu original.
 
-\- Métadonnées Kafka : topic, partition et offset.
+- Métadonnées Kafka : topic, partition et offset.
 
-\- Checkpoint pour la reprise de l'ingestion.
+- Checkpoint pour la reprise de l'ingestion.
 
 
 
-\### Silver Layer
+### Silver Layer
 
 
 
@@ -212,23 +206,23 @@ Stockage des données nettoyées et structurées avec Apache Hudi.
 
 
 
-\- Validation du schéma.
+- Validation du schéma.
 
-\- Normalisation des timestamps.
+- Normalisation des timestamps.
 
-\- Déduplication des mesures.
+- Déduplication des mesures.
 
-\- Gestion des révisions.
+- Gestion des révisions.
 
-\- Upsert transactionnel.
+- Upsert transactionnel.
 
-\- Identification des données invalides et conflictuelles.
+- Identification des données invalides et conflictuelles.
 
-\- Mécanisme de quarantaine.
+- Mécanisme de quarantaine.
 
 
 
-\### Gold Layer
+### Gold Layer
 
 
 
@@ -236,17 +230,17 @@ Stockage des indicateurs énergétiques destinés à l'analyse.
 
 
 
-\- Consommation moyenne par quartier.
+- Consommation moyenne par quartier.
 
-\- Puissance minimale et maximale.
+- Puissance minimale et maximale.
 
-\- Tension et intensité moyennes.
+- Tension et intensité moyennes.
 
-\- Nombre de compteurs.
+- Nombre de compteurs.
 
-\- Nombre et taux d'anomalies.
+- Nombre et taux d'anomalies.
 
-\- Agrégations temporelles.
+- Agrégations temporelles.
 
 
 
@@ -254,7 +248,7 @@ Des indicateurs analytiques complémentaires sont également produits au format 
 
 
 
-\## 8. Traitement Spark distribué
+## 8. Traitement Spark distribué
 
 
 
@@ -262,15 +256,15 @@ Le projet utilise un cluster Apache Spark Standalone composé de :
 
 
 
-\- Un Spark Master.
+- Un Spark Master.
 
-\- Deux Spark Workers.
+- Deux Spark Workers.
 
-\- Un Spark Runner pour la soumission des applications.
+- Un Spark Runner pour la soumission des applications.
 
-\- Quatre cœurs de calcul pour les exécuteurs.
+- Quatre cœurs de calcul pour les exécuteurs.
 
-\- Deux GiB de mémoire alloués aux exécuteurs.
+- Deux GiB de mémoire alloués aux exécuteurs.
 
 
 
@@ -278,13 +272,13 @@ Les traitements utilisent :
 
 
 
-\- Spark DataFrames.
+- Spark DataFrames.
 
-\- Spark SQL.
+- Spark SQL.
 
-\- Spark Structured Streaming.
+- Spark Structured Streaming.
 
-\- Spark MLlib.
+- Spark MLlib.
 
 
 
@@ -292,7 +286,7 @@ Le fonctionnement distribué a été validé par un test de calcul portant sur u
 
 
 
-\## 9. Machine Learning
+## 9. Machine Learning
 
 
 
@@ -300,57 +294,57 @@ La détection des anomalies repose sur un modèle Random Forest Classifier.
 
 
 
-\### Variables d'entrée
+### Variables d'entrée
 
 
 
-\- Active power.
+- Active power.
 
-\- Voltage.
+- Voltage.
 
-\- Intensity.
-
-
-
-\### Configuration
+- Intensity.
 
 
 
-\- Nombre d'arbres : 100.
-
-\- Profondeur maximale : 8.
-
-\- Seed : 42.
-
-\- Séparation chronologique des données.
-
-\- Entraînement : 80 %.
-
-\- Test : 20 %.
-
-\- Pondération des classes pour gérer le déséquilibre.
+### Configuration
 
 
 
-\### Sorties
+- Nombre d'arbres : 100.
+
+- Profondeur maximale : 8.
+
+- Seed : 42.
+
+- Séparation chronologique des données.
+
+- Entraînement : 80 %.
+
+- Test : 20 %.
+
+- Pondération des classes pour gérer le déséquilibre.
 
 
 
-\- Classification normale ou anormale.
-
-\- Probabilité d'anomalie.
-
-\- Indicateurs de performance.
-
-\- Importance des variables.
-
-\- Sauvegarde du modèle dans le Data Lake.
-
-\- Sauvegarde des prédictions au format Parquet.
+### Sorties
 
 
 
-\## 10. Orchestration Apache Airflow
+- Classification normale ou anormale.
+
+- Probabilité d'anomalie.
+
+- Indicateurs de performance.
+
+- Importance des variables.
+
+- Sauvegarde du modèle dans le Data Lake.
+
+- Sauvegarde des prédictions au format Parquet.
+
+
+
+## 10. Orchestration Apache Airflow
 
 
 
@@ -384,7 +378,7 @@ Les traitements Spark sont exécutés sur le cluster distribué.
 
 
 
-\## 11. Dashboard
+## 11. Dashboard
 
 
 
@@ -392,25 +386,25 @@ Le dashboard Streamlit permet de consulter :
 
 
 
-\- Les indicateurs énergétiques globaux.
+- Les indicateurs énergétiques globaux.
 
-\- La consommation par quartier.
+- La consommation par quartier.
 
-\- Les statistiques par compteur.
+- Les statistiques par compteur.
 
-\- Les évolutions temporelles.
+- Les évolutions temporelles.
 
-\- Les anomalies détectées.
+- Les anomalies détectées.
 
-\- Les probabilités d'anomalie.
+- Les probabilités d'anomalie.
 
-\- Les performances du modèle ML.
+- Les performances du modèle ML.
 
-\- La matrice de confusion.
+- La matrice de confusion.
 
-\- L'importance des variables.
+- L'importance des variables.
 
-\- Les indicateurs de qualité des données.
+- Les indicateurs de qualité des données.
 
 
 
@@ -418,7 +412,7 @@ Il propose également des filtres interactifs et l'export CSV des données séle
 
 
 
-\## 12. Structure du projet
+## 12. Structure du projet
 
 
 
@@ -486,29 +480,29 @@ Le dossier `data/` contient le dataset local et n'est pas versionné dans Git.
 
 
 
-\## 13. Déploiement
+## 13. Déploiement
 
 
 
-\### Prérequis
+### Prérequis
 
 
 
-\- Docker Desktop ou Docker Engine.
+- Docker Desktop ou Docker Engine.
 
-\- Docker Compose V2.
+- Docker Compose V2.
 
-\- Git.
+- Git.
 
-\- Python pour le simulateur et la passerelle.
+- Python pour le simulateur et la passerelle.
 
-\- Connexion Internet pour les dépendances initiales.
+- Connexion Internet pour les dépendances initiales.
 
-\- Mémoire disponible suffisante pour les services distribués.
+- Mémoire disponible suffisante pour les services distribués.
 
 
 
-\### Configuration
+### Configuration
 
 
 
@@ -534,7 +528,7 @@ Configurer les identifiants, les clés Airflow et les paramètres de stockage.
 
 
 
-\### Démarrage
+### Démarrage
 
 
 
@@ -546,7 +540,7 @@ docker compose up -d --build
 
 
 
-\### Vérification
+### Vérification
 
 
 
@@ -562,7 +556,7 @@ Une première installation nécessite également l'initialisation des ressources
 
 
 
-\## 14. Interfaces disponibles
+## 14. Interfaces disponibles
 
 
 
@@ -588,7 +582,7 @@ Une première installation nécessite également l'initialisation des ressources
 
 
 
-\## 15. Exécution du pipeline
+## 15. Exécution du pipeline
 
 
 
@@ -608,7 +602,7 @@ Consulter les résultats dans le dashboard après la réussite du pipeline.
 
 
 
-\## 16. Résultats expérimentaux
+## 16. Résultats expérimentaux
 
 
 
@@ -640,7 +634,7 @@ Les premiers tests intégrés ont permis d'obtenir :
 
 
 
-\### Performances du modèle de référence
+### Performances du modèle de référence
 
 
 
@@ -668,7 +662,7 @@ Les résultats peuvent varier lors des nouveaux entraînements distribués.
 
 
 
-\## 17. Persistance et sécurité
+## 17. Persistance et sécurité
 
 
 
@@ -676,15 +670,15 @@ Les volumes Docker permettent de conserver :
 
 
 
-\- Les données Kafka.
+- Les données Kafka.
 
-\- Les données du Data Lake.
+- Les données du Data Lake.
 
-\- Les métadonnées PostgreSQL.
+- Les métadonnées PostgreSQL.
 
-\- Les logs Airflow.
+- Les logs Airflow.
 
-\- Le cache des dépendances Spark.
+- Le cache des dépendances Spark.
 
 
 
@@ -700,25 +694,25 @@ Cette architecture est destinée à un environnement académique local. Une mise
 
 
 
-\## 18. Perspectives
+## 18. Perspectives
 
 
 
-\- Déploiement sur plusieurs machines physiques.
+- Déploiement sur plusieurs machines physiques.
 
-\- Augmentation du volume de données.
+- Augmentation du volume de données.
 
-\- Intégration de compteurs IoT réels.
+- Intégration de compteurs IoT réels.
 
-\- Prédiction de la consommation énergétique.
+- Prédiction de la consommation énergétique.
 
-\- Clustering des profils de consommation.
+- Clustering des profils de consommation.
 
-\- Détection continue des anomalies.
+- Détection continue des anomalies.
 
-\- Renforcement de la sécurité.
+- Renforcement de la sécurité.
 
-\- Supervision et monitoring avancés.
+- Supervision et monitoring avancés.
 
 
 

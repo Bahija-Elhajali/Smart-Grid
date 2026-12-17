@@ -246,3 +246,8 @@ verify_gold_v2.py
 
 # Generated ML results
 spark-mllib/results/
+
+# Generated Spark artifacts
+/spark-warehouse/
+/metastore_db/
+/derby.log
