@@ -85,6 +85,30 @@ services:
     restart: unless-stopped
 
   # ==========================================
+  # MQTT TO KAFKA BRIDGE
+  # ==========================================
+
+  mqtt-kafka-bridge:
+    <<: *spark-common
+    container_name: smartgrid-mqtt-kafka-bridge
+    entrypoint: ["python3", "-u"]
+    command: ["/opt/smartgrid/ingestion/passerelle.py"]
+    environment:
+      MQTT_HOST: mqtt
+      MQTT_PORT: "1883"
+      MQTT_TOPIC: "releves/#"
+      KAFKA_SERVER: kafka:29092
+      KAFKA_TOPIC: ${KAFKA_TOPIC:-releves-final}
+    volumes:
+      - ./ingestion:/opt/smartgrid/ingestion:ro
+    depends_on:
+      mqtt:
+        condition: service_started
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ==========================================
   # 03 - SILO / MINIO DATA LAKE
   # ==========================================
 

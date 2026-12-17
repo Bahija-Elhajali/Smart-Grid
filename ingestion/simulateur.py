@@ -16,8 +16,8 @@ ANOMALY_RATE = float(os.getenv("ANOMALY_RATE", "0.002"))
 BASE_DIR = Path(__file__).resolve().parents[1]
 DATA_FILE = BASE_DIR / "data" / "household_power_consumption.txt"
 
-BROKER = "localhost"
-PORT = 1883
+BROKER = os.getenv("MQTT_HOST", "localhost")
+PORT = int(os.getenv("MQTT_PORT", "1883"))
 
 DELAI = float(sys.argv[1]) if len(sys.argv) > 1 else 0.5
 NB_COMPTEURS = 20

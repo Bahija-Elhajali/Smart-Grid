@@ -6,6 +6,86 @@
 
 
 
+
+## Demarrage rapide - Windows
+
+### Prerequis
+
+- Docker Desktop demarre.
+- Git installe.
+- Connexion Internet pour la premiere installation.
+- 16 Go de RAM recommandes.
+
+Aucune installation locale de Python, Java, Spark, Kafka,
+Airflow ou PostgreSQL n'est necessaire.
+
+### Installation
+
+```powershell
+git clone https://github.com/Bahija-Elhajali/Smart-Grid.git
+cd Smart-Grid
+.\START.bat
+```
+
+Le script START.bat automatise :
+
+1. La verification de Docker.
+2. La generation des identifiants locaux.
+3. Le telechargement du dataset UCI.
+4. La construction des images Docker.
+5. Le demarrage des services.
+6. La creation des ressources Kafka et SILO.
+7. La creation du compte Airflow.
+8. L'injection initiale de 5000 mesures.
+9. Le declenchement du premier pipeline.
+10. L'ouverture des interfaces.
+
+Attendre la fin des huit taches Airflow avant de consulter
+les resultats definitifs.
+
+### Lanceurs disponibles
+
+| Fichier | Fonction |
+|---|---|
+| START.bat | Demarrer et initialiser la plateforme |
+| RUN_PIPELINE.bat | Relancer le traitement Big Data |
+| DEMO_LIVE.bat | Injecter les trois scenarios de demonstration |
+| STOP.bat | Arreter les services sans supprimer les donnees |
+
+### Interfaces
+
+| Interface | Adresse |
+|---|---|
+| Dashboard | http://localhost:8502 |
+| Airflow | http://localhost:8084 |
+| Spark Master | http://localhost:8080 |
+| SILO | http://localhost:9001 |
+
+### Identifiants
+
+Pour une nouvelle installation :
+
+- Airflow : utilisateur `admin`.
+- Mot de passe : `AIRFLOW_ADMIN_PASSWORD` dans `.env`.
+- SILO : `MINIO_ROOT_USER` et `MINIO_ROOT_PASSWORD` dans `.env`.
+
+Les identifiants sont generes localement.
+Ne jamais publier le fichier `.env`.
+
+### Redemarrage
+
+START.bat conserve les donnees et les comptes existants.
+Si un pipeline a deja reussi, il ne le relance pas automatiquement.
+
+Utiliser RUN_PIPELINE.bat pour demander un nouveau traitement.
+
+### Etat de validation
+
+Le demarrage automatique a ete teste sur une installation existante.
+La premiere installation sur une machine vierge reste a valider.
+
+---
+
 ## 1. Contexte académique
 
 
@@ -480,80 +560,67 @@ Le dossier `data/` contient le dataset local et n'est pas versionné dans Git.
 
 
 
-## 13. Déploiement
+### Scripts d'automatisation
+
+| Script | Responsabilite |
+|---|---|
+| START.bat / START.ps1 | Demarrage automatique |
+| STOP.bat / STOP.ps1 | Arret des services |
+| RUN_PIPELINE.bat / RUN_PIPELINE.ps1 | Execution du pipeline |
+| DEMO_LIVE.bat / DEMO_LIVE.ps1 | Demonstration dynamique |
+| DEMO.ps1 | Tracage des scenarios historiques |
+| CHECK_PIPELINE.ps1 | Verification des executions Airflow |
+| INIT_ENV.ps1 | Generation des identifiants |
+| INIT_DATA.ps1 | Telechargement du dataset |
+| INIT_RESOURCES.ps1 | Initialisation Kafka, SILO et Airflow |
+| INIT_INGESTION.ps1 | Injection initiale des mesures |
+| INIT_PIPELINE.ps1 | Initialisation du traitement |
 
 
+## 13. Deploiement
 
-### Prérequis
+La plateforme est entierement conteneurisee avec Docker Compose.
 
+### Installation automatique sous Windows
 
+Executer `START.bat` depuis la racine du projet.
 
-- Docker Desktop ou Docker Engine.
+Le simulateur MQTT et la passerelle MQTT-Kafka utilisent
+les dependances Python integrees dans les images Docker.
 
-- Docker Compose V2.
+L'infrastructure comprend 13 services Docker Compose :
 
-- Git.
+- MQTT Mosquitto
+- Apache Kafka
+- Passerelle MQTT-Kafka
+- SILO
+- Spark Master
+- Spark Worker 1
+- Spark Worker 2
+- Spark Runner
+- PostgreSQL
+- Airflow Init
+- Airflow Webserver
+- Airflow Scheduler
+- Dashboard Streamlit
 
-- Python pour le simulateur et la passerelle.
+Airflow Init est un service temporaire qui se termine
+apres la migration de la base de donnees.
 
-- Connexion Internet pour les dépendances initiales.
+Les 12 autres services restent actifs.
 
-- Mémoire disponible suffisante pour les services distribués.
+### Verification
 
-
-
-### Configuration
-
-
-
-Cloner le dépôt :
-
-
-
-```bash
-
-git clone https://github.com/Bahija-Elhajali/Smart-Grid.git
-
-cd Smart-Grid
-
-```
-
-
-
-Créer un fichier `.env` à partir de `.env.example`.
-
-
-
-Configurer les identifiants, les clés Airflow et les paramètres de stockage.
-
-
-
-### Démarrage
-
-
-
-```bash
-
-docker compose up -d --build
-
-```
-
-
-
-### Vérification
-
-
-
-```bash
-
+```powershell
 docker compose ps -a
-
 ```
 
+### Arret
 
+Executer `STOP.bat`.
 
-Une première installation nécessite également l'initialisation des ressources applicatives, notamment le bucket, le topic Kafka, le compte Airflow et les données sources.
-
+Les volumes persistants sont conserves.
+Ne pas utiliser `docker compose down -v`.
 
 
 ## 14. Interfaces disponibles
@@ -582,24 +649,47 @@ Une première installation nécessite également l'initialisation des ressources
 
 
 
-## 15. Exécution du pipeline
+## 15. Execution du pipeline
 
+### Traitement Big Data
 
+Double-cliquer sur `RUN_PIPELINE.bat` ou executer :
 
-```bash
-
-docker compose exec airflow-scheduler airflow dags trigger smart\_grid\_pipeline
-
+```powershell
+.\RUN_PIPELINE.bat
 ```
 
+Suivre les huit taches dans Airflow :
 
+http://localhost:8084
 
-Suivre les traitements dans l'interface Airflow.
+Attendre que toutes les taches soient en succes avant
+de consulter les resultats dans le dashboard.
 
+### Demonstration LIVE
 
+```powershell
+.\DEMO_LIVE.bat
+```
 
-Consulter les résultats dans le dashboard après la réussite du pipeline.
+La demonstration injecte quatre messages MQTT :
 
+- Une mesure normale.
+- Une mesure avec anomalie simulee.
+- Deux messages identiques pour tester la deduplication.
+
+La passerelle transmet les messages vers Kafka.
+Airflow declenche ensuite le traitement distribue.
+
+Les donnees traversent Bronze, Silver et Gold avant
+la classification Random Forest et la visualisation.
+
+### Protection des traitements
+
+START.bat et STOP.bat verifient les executions Airflow
+avant de redemarrer ou arreter les services.
+
+En cas de pipeline actif, attendre sa fin.
 
 
 ## 16. Résultats expérimentaux
@@ -660,6 +750,33 @@ Ces performances correspondent à une évaluation expérimentale sur un jeu de d
 
 Les résultats peuvent varier lors des nouveaux entraînements distribués.
 
+
+
+### Demonstration LIVE du 17 decembre 2026
+
+Pipeline : `demo_live_20261217_100733`
+
+| Indicateur | Resultat observe |
+|---|---:|
+| Messages Kafka | 5006 |
+| Mesures analysees | 5004 |
+| Mesures normales | 4795 |
+| Anomalies detectees | 209 |
+| Nouveaux messages injectes | 4 |
+| Nouvelles mesures analysees | 3 |
+| Duree du pipeline | 25 min 55 s |
+| Etat Airflow | Success |
+
+La demonstration injecte une mesure normale, une mesure
+avec une anomalie simulee et deux messages identiques.
+
+Les resultats globaux sont coherents avec la deduplication.
+Les predictions individuelles doivent etre verifiees
+separement.
+
+La nouvelle version de DEMO_LIVE utilise des timestamps
+variables. Sa syntaxe est validee, mais son execution
+complete reste a tester.
 
 
 ## 17. Persistance et sécurité
